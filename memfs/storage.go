@@ -134,17 +134,19 @@ func (s *storage) Rename(from, to string) error {
 		return billy.ErrBaseDirCannotBeRenamed
 	}
 
-	source, has := s.Get(from)
+	s.mf.RLock()
+	source, has := s.files[from]
 	if !has {
+		s.mf.RUnlock()
 		return os.ErrNotExist
 	}
 
-	if target, has := s.Get(to); has && source.mode.IsDir() != target.mode.IsDir() {
+	if target, has := s.files[to]; has && source.mode.IsDir() != target.mode.IsDir() {
+		s.mf.RUnlock()
 		return fmt.Errorf("cannot rename %q to %q: file and directory types differ", from, to)
 	}
 
 	move := [][2]string{{from, to}}
-	s.mf.RLock()
 	for pathFrom := range s.files {
 		if pathFrom == from || !isPathDescendant(pathFrom, from) {
 			continue
@@ -234,7 +236,9 @@ func (s *storage) Remove(path string) error {
 func (s *storage) Chmod(path string, mode fs.FileMode) error {
 	path = clean(path)
 
-	f, has := s.Get(path)
+	s.mf.Lock()
+	defer s.mf.Unlock()
+	f, has := s.files[path]
 	if !has {
 		return os.ErrNotExist
 	}
