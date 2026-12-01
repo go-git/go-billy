@@ -621,6 +621,22 @@ func TestThreadSafety(t *testing.T) {
 	assert.Len(t, fi, files*2)
 }
 
+func TestRenameWithConcurrentChmod(t *testing.T) {
+	fs := New()
+	require.NoError(t, util.WriteFile(fs, "source", []byte("source data"), 0o644))
+	require.NoError(t, fs.MkdirAll("target", 0o755))
+	chmod, ok := fs.(billy.Chmod)
+	require.True(t, ok)
+
+	chmodDone := make(chan error, 1)
+	go func() {
+		chmodDone <- chmod.Chmod("target", os.ModeDir|0o700)
+	}()
+
+	assert.Error(t, fs.Rename("source", "target"))
+	require.NoError(t, <-chmodDone)
+}
+
 func TestUmask(t *testing.T) {
 	tests := []struct {
 		name             string
