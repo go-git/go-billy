@@ -3,12 +3,15 @@
 package osfs
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/go-git/go-billy/v6"
+	"github.com/go-git/go-billy/v6/helper/mount"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOpenDoesNotCreateDir(t *testing.T) {
@@ -21,12 +24,47 @@ func TestOpenDoesNotCreateDir(t *testing.T) {
 }
 
 func TestCapabilities(t *testing.T) {
-	fs := New("/some/path")
-	_, ok := fs.(billy.Capable)
-	assert.True(t, ok)
+	// The WASI runner preopens the working directory.
+	t.Setenv("TMPDIR", ".")
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, root.Close()) })
+	rootFS, err := FromRoot(root)
+	require.NoError(t, err)
+	rootChild, err := rootFS.Chroot("child")
+	require.NoError(t, err)
+	bound := New(dir)
+	mounted := mount.New(bound, "mounted", rootChild)
 
-	caps := billy.Capabilities(fs)
-	assert.Equal(t, billy.DefaultCapabilities, caps)
+	for _, test := range []struct {
+		name string
+		fs   billy.Basic
+		path string
+	}{
+		{"BoundOS", bound, "bound"},
+		{"RootOS", rootFS, "root"},
+		{"RootOSChild", rootChild, "child"},
+		{"MountUnderlying", mounted, "underlying"},
+		{"MountSource", mounted, "mounted/source"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, billy.AllCapabilities&^billy.LockCapability, billy.Capabilities(test.fs))
+
+			file, err := test.fs.OpenFile(test.path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, file.Close()) })
+
+			_, lockable := file.(billy.Locker)
+			assert.False(t, lockable)
+
+			syncer, syncable := file.(billy.Syncer)
+			require.True(t, syncable)
+			_, err = file.Write([]byte("content"))
+			require.NoError(t, err)
+			assert.NoError(t, syncer.Sync())
+		})
+	}
 }
 
 func TestDefault(t *testing.T) {
