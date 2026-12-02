@@ -7,18 +7,6 @@ import (
 	"syscall"
 )
 
-func (f *file) Lock() error {
-	f.m.Lock()
-	defer f.m.Unlock()
-	return nil
-}
-
-func (f *file) Unlock() error {
-	f.m.Lock()
-	defer f.m.Unlock()
-	return nil
-}
-
 func rename(from, to string) error {
 	return os.Rename(from, to)
 }
