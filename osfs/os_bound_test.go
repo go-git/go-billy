@@ -723,6 +723,67 @@ func TestRenamePreventsSymlinkEscape(t *testing.T) {
 	require.ErrorIs(t, err, ErrPathEscapesParent)
 }
 
+// TestCreatePreventsSymlinkEscape covers the operations that create missing
+// parent directories only after a first attempt fails: neither attempt may
+// follow a symlink out of the root, whether the parent behind the link
+// exists or not.
+func TestCreatePreventsSymlinkEscape(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires additional privileges on windows")
+	}
+
+	ops := map[string]func(fs billy.Filesystem, name string) error{
+		"create": func(fs billy.Filesystem, name string) error {
+			f, err := fs.Create(name)
+			if err == nil {
+				f.Close()
+			}
+			return err
+		},
+		"symlink": func(fs billy.Filesystem, name string) error {
+			return fs.Symlink("target", name)
+		},
+		"rename": func(fs billy.Filesystem, name string) error {
+			return fs.Rename("old-file", name)
+		},
+	}
+	impls := map[string]func(t *testing.T, dir string) billy.Filesystem{
+		"boundOS": func(_ *testing.T, dir string) billy.Filesystem { return newBoundOS(dir) },
+		"rootOS": func(t *testing.T, dir string) billy.Filesystem {
+			t.Helper()
+			root, err := os.OpenRoot(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { root.Close() })
+			fs, err := FromRoot(root)
+			require.NoError(t, err)
+			return fs
+		},
+	}
+
+	for implName, newFS := range impls {
+		for opName, op := range ops {
+			for _, name := range []string{"symlink/new", "symlink/missing/new"} {
+				t.Run(implName+"/"+opName+"/"+name, func(t *testing.T) {
+					root := t.TempDir()
+					cwd := filepath.Join(root, "cwd")
+					outside := filepath.Join(root, "outside")
+					require.NoError(t, os.MkdirAll(cwd, 0o700))
+					require.NoError(t, os.Mkdir(outside, 0o700))
+					require.NoError(t, os.WriteFile(filepath.Join(cwd, "old-file"), []byte("data"), 0o600))
+					require.NoError(t, os.Symlink(outside, filepath.Join(cwd, "symlink")))
+
+					err := op(newFS(t, cwd), name)
+					require.ErrorIs(t, err, ErrPathEscapesParent)
+
+					entries, err := os.ReadDir(outside)
+					require.NoError(t, err)
+					assert.Empty(t, entries, "nothing may be created outside the root")
+				})
+			}
+		}
+	}
+}
+
 func mustExist(t *testing.T, filename string) {
 	t.Helper()
 	fi, err := os.Stat(filename)
