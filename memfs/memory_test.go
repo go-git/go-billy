@@ -153,6 +153,46 @@ func TestReadDirSymlink(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+func TestTruncateUpdatesModTime(t *testing.T) {
+	for _, reopen := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reopen=%t", reopen), func(t *testing.T) {
+			fs := &Memory{s: newStorage()}
+			f, err := fs.Create("truncate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if _, err := f.Write([]byte("abc")); err != nil {
+				t.Fatal(err)
+			}
+			previous := time.Unix(1, 0)
+			fs.s.MustGet("truncate").content.modTime = previous
+
+			size := int64(1)
+			if reopen {
+				file, err := fs.OpenFile("truncate", os.O_WRONLY|os.O_TRUNC, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := file.Close(); err != nil {
+					t.Fatal(err)
+				}
+				size = 0
+			} else if err := f.Truncate(size); err != nil {
+				t.Fatal(err)
+			}
+
+			info, err := fs.Stat("truncate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() != size || !info.ModTime().After(previous) {
+				t.Errorf("after truncating: size = %d, modTime = %v, want size %d and newer time", info.Size(), info.ModTime(), size)
+			}
+		})
+	}
+}
+
 func TestTruncateAppend(t *testing.T) {
 	fs := New()
 	err := util.WriteFile(fs, "truncate_append", []byte("file-content"), 0o666)
