@@ -62,6 +62,22 @@ func LoadToMemory(origin billy.Filesystem, path string) (*memory.Memory, error) 
 }
 ```
 
+## Testing a filesystem adapter
+
+Use `github.com/go-git/go-billy/v6/test` to run Billy's basic file checks
+against an adapter. Supply a fresh, writable filesystem for each subtest:
+
+```go
+func TestAdapter(t *testing.T) {
+    billytest.RunBasic(t, func(t *testing.T) billy.Basic {
+        return newAdapter(t.TempDir())
+    })
+}
+```
+
+Import the test package as `billytest`. The checks cover core file behavior,
+not optional capabilities such as symlinks and chroot.
+
 ## Why billy?
 
 The library billy deals with storage systems and Billy is the name of a well-known, IKEA
