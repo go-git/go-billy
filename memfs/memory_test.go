@@ -743,3 +743,35 @@ func TestUmaskRootDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
 }
+
+// Remove on a directory that still has children has to fail, and it has to
+// leave the directory and its children where they were: a caller that ignores
+// the error must not lose a tree. Nothing covered this. Flipping the guard in
+// storage.Remove from "!= 0" to "== 0" left the whole memfs suite green, and
+// so did deleting the IsDir branch outright, which is how this test came to
+// exist.
+func TestRemoveNonEmptyDirectory(t *testing.T) {
+	fs := New()
+
+	require.NoError(t, fs.MkdirAll("/a/b", 0o755))
+	f, err := fs.Create("/a/b/c.txt")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	err = fs.Remove("/a")
+	require.Error(t, err)
+
+	// the tree is untouched
+	fi, err := fs.Stat("/a/b/c.txt")
+	require.NoError(t, err)
+	assert.False(t, fi.IsDir())
+	fi, err = fs.Stat("/a/b")
+	require.NoError(t, err)
+	assert.True(t, fi.IsDir())
+
+	// and the same directory removes cleanly once it is empty
+	require.NoError(t, fs.Remove("/a/b/c.txt"))
+	require.NoError(t, fs.Remove("/a/b"))
+	_, err = fs.Stat("/a")
+	require.NoError(t, err)
+}
