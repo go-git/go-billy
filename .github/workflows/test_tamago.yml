@@ -1,0 +1,31 @@
+name: test-tamago
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (TamaGo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install TamaGo binary release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL=$(curl -fsSL https://api.github.com/repos/usbarmory/tamago-go/releases/latest | grep -o 'https://[^"]*linux-amd64\.tar\.gz' | head -n 1)
+          curl -fsSL "$URL" -o tamago-go.tar.gz
+          sudo tar -xzf tamago-go.tar.gz -C /
+          echo "TAMAGO=/usr/local/tamago-go/bin/go" >> "$GITHUB_ENV"
+
+      - name: Build packages with TamaGo
+        run: |
+          GOOS=tamago GOARCH=arm "$TAMAGO" build ./...
