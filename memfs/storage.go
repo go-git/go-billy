@@ -53,14 +53,14 @@ func (s *storage) New(path string, mode fs.FileMode, flag int) (*file, error) {
 		flag: flag,
 	}
 
+	// A failed parent creation must not leave an entry visible to Get.
+	if err := s.createParent(path, mode, f); err != nil {
+		return nil, fmt.Errorf("failed to create parent: %w", err)
+	}
+
 	s.mf.Lock()
 	s.files[path] = f
 	s.mf.Unlock()
-
-	err := s.createParent(path, mode, f)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create parent: %w", err)
-	}
 
 	return f, nil
 }
@@ -68,7 +68,7 @@ func (s *storage) New(path string, mode fs.FileMode, flag int) (*file, error) {
 func (s *storage) createParent(path string, mode fs.FileMode, f *file) error {
 	base := filepath.Dir(path)
 	base = clean(base)
-	if f.Name() == string(separator) {
+	if base == path {
 		return nil
 	}
 

@@ -77,6 +77,30 @@ func TestFS_CreateWithExistantDir(t *testing.T) {
 	})
 }
 
+func TestFS_CreateUnderRegularFile(t *testing.T) {
+	eachFS(t, func(t *testing.T, fs Filesystem) {
+		t.Helper()
+		require.NoError(t, util.WriteFile(fs, "parent", []byte("original"), 0o644))
+
+		_, err := fs.Create("parent/dir/file")
+		require.Error(t, err)
+
+		// Neither the intermediate directory nor the file should exist after failure.
+		_, err = fs.Stat("parent/dir")
+		assert.Error(t, err)
+		_, err = fs.Stat("parent/dir/file")
+		assert.Error(t, err)
+
+		_, err = fs.Create("parent/dir/file")
+		assert.Error(t, err)
+		assert.Error(t, fs.MkdirAll("parent/dir", 0o755))
+
+		data, err := util.ReadFile(fs, "parent")
+		require.NoError(t, err)
+		assert.Equal(t, "original", string(data))
+	})
+}
+
 func TestFS_ReadDirWithChroot(t *testing.T) {
 	eachFS(t, func(t *testing.T, fs Filesystem) {
 		t.Helper()
