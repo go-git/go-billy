@@ -469,6 +469,11 @@ type file struct {
 	name string
 }
 
+type syncFile struct {
+	*file
+	billy.Syncer
+}
+
 type fileInfo struct {
 	os.FileInfo
 	name string
@@ -478,10 +483,14 @@ func newFile(fs billy.Filesystem, f billy.File, filename string) billy.File {
 	filename = fs.Join(fs.Root(), filename)
 	filename, _ = filepath.Rel(fs.Root(), filename)
 
-	return &file{
+	wrapped := &file{
 		File: f,
 		name: filename,
 	}
+	if syncer, ok := f.(billy.Syncer); ok {
+		return &syncFile{file: wrapped, Syncer: syncer}
+	}
+	return wrapped
 }
 
 func (f *file) Name() string {
