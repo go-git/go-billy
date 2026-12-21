@@ -68,17 +68,20 @@ func (fs *RootOS) OpenFile(name string, flag int, perm gofs.FileMode) (billy.Fil
 	rel := fs.toRelative(name)
 	display := fs.displayName(name)
 
-	if flag&os.O_CREATE != 0 {
-		if err := createDir(fs.root, rel); err != nil {
-			return nil, translateError(err, rel)
-		}
-	}
-
 	openName := rel
 	if openName == "" {
 		openName = "."
 	}
 	f, err := fs.root.OpenFile(openName, flag, perm)
+	if err != nil && flag&os.O_CREATE != 0 && errors.Is(err, os.ErrNotExist) {
+		// The parent directory is missing. It is only created now, so the
+		// common case of creating a file in an existing directory does not
+		// pay for a MkdirAll walking every component of the path again.
+		if err := createDir(fs.root, rel); err != nil {
+			return nil, translateError(err, rel)
+		}
+		f, err = fs.root.OpenFile(openName, flag, perm)
+	}
 	if err == nil {
 		return fs.wrapOpenedFile(f, display, flag)
 	}
@@ -153,11 +156,16 @@ func (fs *RootOS) Rename(from, to string) error {
 	fromRel := fs.toRelative(from)
 	toRel := fs.toRelative(to)
 
-	if err := createDir(fs.root, toRel); err != nil {
-		return translateError(err, toRel)
+	err := fs.root.Rename(fromRel, toRel)
+	if errors.Is(err, os.ErrNotExist) {
+		// The destination's parent may be missing; see OpenFile.
+		if err := createDir(fs.root, toRel); err != nil {
+			return translateError(err, toRel)
+		}
+		err = fs.root.Rename(fromRel, toRel)
 	}
 
-	return translateError(fs.root.Rename(fromRel, toRel), fmt.Sprintf("%s -> %s", fromRel, toRel))
+	return translateError(err, fmt.Sprintf("%s -> %s", fromRel, toRel))
 }
 
 func (fs *RootOS) MkdirAll(name string, perm gofs.FileMode) error {
@@ -225,11 +233,16 @@ func (fs *RootOS) RemoveAll(name string) error {
 func (fs *RootOS) Symlink(oldname, newname string) error {
 	newRel := fs.toRelative(newname)
 
-	if err := createDir(fs.root, newRel); err != nil {
-		return translateError(err, newRel)
+	err := fs.root.Symlink(oldname, newRel)
+	if errors.Is(err, os.ErrNotExist) {
+		// The link's parent may be missing; see OpenFile.
+		if err := createDir(fs.root, newRel); err != nil {
+			return translateError(err, newRel)
+		}
+		err = fs.root.Symlink(oldname, newRel)
 	}
 
-	return translateError(fs.root.Symlink(oldname, newRel), newRel)
+	return translateError(err, newRel)
 }
 
 func (fs *RootOS) Lstat(name string) (os.FileInfo, error) {

@@ -93,6 +93,28 @@ func BenchmarkCreate(b *testing.B) {
 	})
 }
 
+// BenchmarkCreateNested creates files in an existing directory a few levels
+// down, as a checkout does for most of the files it writes.
+func BenchmarkCreateNested(b *testing.B) {
+	e := newBenchEnv(b, false)
+	const dir = "a/b/c/d"
+	require.NoError(b, e.root.MkdirAll(dir, 0o755))
+	require.NoError(b, e.mem.MkdirAll(dir, 0o755))
+	name := dir + "/" + fileName
+	b.Run("memfs", benchmarkCreateAt(e.mem, name))
+	b.Run("boundOS", benchmarkCreateAt(e.bound, name))
+	b.Run("rootOS", benchmarkCreateAt(e.rootFS, name))
+	b.Run("go-lib", func(b *testing.B) {
+		for b.Loop() {
+			f, err := e.root.Create(name)
+			if err != nil {
+				b.Fatal("cannot create file", "error", err)
+			}
+			f.Close()
+		}
+	})
+}
+
 func BenchmarkStat(b *testing.B) {
 	e := newBenchEnv(b, true)
 	b.Run("memfs", benchmarkStat(e.mem))
@@ -237,6 +259,18 @@ func benchmarkCreate(fs billy.Filesystem) func(b *testing.B) {
 	return func(b *testing.B) {
 		for b.Loop() {
 			f, err := fs.Create(fileName)
+			if err != nil {
+				b.Fatal("cannot create file", "error", err)
+			}
+			f.Close()
+		}
+	}
+}
+
+func benchmarkCreateAt(fs billy.Filesystem, name string) func(b *testing.B) {
+	return func(b *testing.B) {
+		for b.Loop() {
+			f, err := fs.Create(name)
 			if err != nil {
 				b.Fatal("cannot create file", "error", err)
 			}
