@@ -15,9 +15,9 @@ var (
 	expectedSymlinkTarget             = "/dir/file"
 )
 
-func allFS(tempDir func() string) []billy.Filesystem {
-	return []billy.Filesystem{
-		osfs.New(tempDir(), osfs.WithBoundOS()),
-		memfs.New(),
+func allFSBuilders() []func(func() string) billy.Filesystem {
+	return []func(func() string) billy.Filesystem{
+		func(tempDir func() string) billy.Filesystem { return osfs.New(tempDir(), osfs.WithBoundOS()) },
+		func(func() string) billy.Filesystem { return memfs.New() },
 	}
 }

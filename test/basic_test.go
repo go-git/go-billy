@@ -28,6 +28,24 @@ func eachBasicFS(t *testing.T, test func(t *testing.T, fs Basic)) {
 	}
 }
 
+func allFS(tempDir func() string) []Filesystem {
+	var filesystems []Filesystem
+	for _, build := range allFSBuilders() {
+		filesystems = append(filesystems, build(tempDir))
+	}
+	return filesystems
+}
+
+func TestBasicSuite(t *testing.T) {
+	for i, build := range allFSBuilders() {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			RunBasic(t, func(t *testing.T) Basic {
+				return build(t.TempDir)
+			})
+		})
+	}
+}
+
 func TestCreate(t *testing.T) {
 	eachBasicFS(t, func(t *testing.T, fs Basic) {
 		t.Helper()
@@ -87,27 +105,6 @@ func TestCreateOverwrite(t *testing.T) {
 	})
 }
 
-func TestCreateAndClose(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-
-		f, err := fs.Create("foo")
-		require.NoError(t, err)
-
-		_, err = f.Write([]byte("foo"))
-		require.NoError(t, err)
-		require.NoError(t, f.Close())
-
-		f, err = fs.Open(f.Name())
-		require.NoError(t, err)
-
-		wrote, err := io.ReadAll(f)
-		require.NoError(t, err)
-		assert.Equal(t, "foo", string(wrote))
-		require.NoError(t, f.Close())
-	})
-}
-
 func TestOpen(t *testing.T) {
 	eachBasicFS(t, func(t *testing.T, fs Basic) {
 		t.Helper()
@@ -121,16 +118,6 @@ func TestOpen(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "foo", f.Name())
 		require.NoError(t, f.Close())
-	})
-}
-
-func TestOpenNotExists(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-
-		f, err := fs.Open("not-exists")
-		assert.NotNil(t, err)
-		assert.Nil(t, f)
 	})
 }
 
@@ -164,54 +151,6 @@ func TestOpenFile(t *testing.T) {
 		f, err = fs.OpenFile("foo1", os.O_RDONLY, defaultMode)
 		require.NoError(t, err)
 		testReadClose(t, f, "bar")
-	})
-}
-
-func TestOpenFileNoTruncate(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		defaultMode := os.FileMode(0o666)
-
-		// Create when it does not exist
-		f, err := fs.OpenFile("foo1", os.O_CREATE|os.O_WRONLY, defaultMode)
-		require.NoError(t, err)
-		assert.Equal(t, "foo1", f.Name())
-		testWriteClose(t, f, "foo1")
-
-		f, err = fs.OpenFile("foo1", os.O_RDONLY, defaultMode)
-		require.NoError(t, err)
-		testReadClose(t, f, "foo1")
-
-		// Create when it does exist
-		f, err = fs.OpenFile("foo1", os.O_CREATE|os.O_WRONLY, defaultMode)
-		require.NoError(t, err)
-		assert.Equal(t, "foo1", f.Name())
-		testWriteClose(t, f, "bar")
-
-		f, err = fs.OpenFile("foo1", os.O_RDONLY, defaultMode)
-		require.NoError(t, err)
-		testReadClose(t, f, "bar1")
-	})
-}
-
-func TestOpenFileAppend(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		defaultMode := os.FileMode(0o666)
-
-		f, err := fs.OpenFile("foo1", os.O_CREATE|os.O_WRONLY|os.O_APPEND, defaultMode)
-		require.NoError(t, err)
-		assert.Equal(t, "foo1", f.Name())
-		testWriteClose(t, f, "foo1")
-
-		f, err = fs.OpenFile("foo1", os.O_WRONLY|os.O_APPEND, defaultMode)
-		require.NoError(t, err)
-		assert.Equal(t, "foo1", f.Name())
-		testWriteClose(t, f, "bar1")
-
-		f, err = fs.OpenFile("foo1", os.O_RDONLY, defaultMode)
-		require.NoError(t, err)
-		testReadClose(t, f, "foo1bar1")
 	})
 }
 
@@ -473,15 +412,6 @@ func TestStat(t *testing.T) {
 	})
 }
 
-func TestStatNonExistent(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		fi, err := fs.Stat("non-existent")
-		assert.ErrorIs(t, err, os.ErrNotExist)
-		assert.Nil(t, fi)
-	})
-}
-
 func TestRename(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -621,18 +551,6 @@ func TestOpenAndStat(t *testing.T) {
 	})
 }
 
-func TestRemove(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		f, err := fs.Create("foo")
-		require.NoError(t, err)
-		require.NoError(t, f.Close())
-
-		err = fs.Remove("foo")
-		require.NoError(t, err)
-	})
-}
-
 func TestRemoveNonExisting(t *testing.T) {
 	eachBasicFS(t, func(t *testing.T, fs Basic) {
 		t.Helper()
@@ -698,26 +616,6 @@ func TestReadAtOnReadOnly(t *testing.T) {
 		assert.Equal(t, n, 3)
 		assert.Equal(t, string(b), "cde")
 		require.NoError(t, f.Close())
-	})
-}
-
-func TestReadAtEOF(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		err := util.WriteFile(fs, "foo", []byte("TEST"), 0o644)
-		require.NoError(t, err)
-
-		f, err := fs.Open("foo")
-		require.NoError(t, err)
-
-		b := make([]byte, 5)
-		n, err := f.ReadAt(b, 0)
-		assert.ErrorIs(t, err, io.EOF)
-		assert.Equal(t, n, 4)
-		assert.Equal(t, string(b), "TEST\x00")
-
-		err = f.Close()
-		require.NoError(t, err)
 	})
 }
 
@@ -787,28 +685,6 @@ func TestWriteFile(t *testing.T) {
 		wrote, err := io.ReadAll(f)
 		require.NoError(t, err)
 		assert.Equal(t, string(wrote), "bar")
-
-		require.NoError(t, f.Close())
-	})
-}
-
-func TestTruncate(t *testing.T) {
-	eachBasicFS(t, func(t *testing.T, fs Basic) {
-		t.Helper()
-		f, err := fs.Create("foo")
-		require.NoError(t, err)
-
-		for _, sz := range []int64{4, 7, 2, 30, 0, 1} {
-			err = f.Truncate(sz)
-			require.NoError(t, err)
-
-			bs, err := io.ReadAll(f)
-			require.NoError(t, err)
-			assert.Equal(t, len(bs), int(sz))
-
-			_, err = f.Seek(0, io.SeekStart)
-			require.NoError(t, err)
-		}
 
 		require.NoError(t, f.Close())
 	})
