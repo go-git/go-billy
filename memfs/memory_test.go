@@ -743,3 +743,8 @@ func TestUmaskRootDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
 }
+
+func TestMemoryDoesNotAdvertiseRealpath(t *testing.T) {
+	_, ok := New().(billy.Realpath)
+	assert.False(t, ok)
+}

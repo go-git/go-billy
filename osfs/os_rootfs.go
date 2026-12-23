@@ -31,7 +31,7 @@ func FromRoot(root *os.Root, opts ...Option) (*RootOS, error) {
 	for _, opt := range opts {
 		opt(o)
 	}
-	return &RootOS{root: root, mmap: o.mmap}, nil
+	return &RootOS{root: root, mmap: o.mmap, hostRoot: candidateHostRoot(root.Name())}, nil
 }
 
 // RootOS is a high-performance fs implementation based on a caller-managed
@@ -54,6 +54,10 @@ func FromRoot(root *os.Root, opts ...Option) (*RootOS, error) {
 type RootOS struct {
 	root *os.Root
 	mmap bool
+	// hostRoot is the absolute host path root had when the filesystem was
+	// made, or empty when unknown. It is only a candidate: [RootOS.Realpath]
+	// checks that it names the handle before using it.
+	hostRoot string
 }
 
 func (fs *RootOS) Capabilities() billy.Capability {

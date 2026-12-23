@@ -158,6 +158,35 @@ type Change interface {
 	Chtimes(name string, atime time.Time, mtime time.Time) error
 }
 
+// Realpath resolves a path to the location it names inside the root of a
+// filesystem, with every symbolic link replaced by its target. It is not part
+// of [Filesystem]: discover it with a type assertion. Not all filesystem
+// implementations support it.
+type Realpath interface {
+	// Realpath resolves name inside the filesystem root and returns the
+	// location it names, relative to the root in the form [Basic.Join]
+	// returns, with "." for the root.
+	//
+	// The components are resolved from left to right, and a symbolic link is
+	// replaced by its target before the next component applies, so ".." after
+	// a link names the parent of its target. If "current" links to
+	// "releases/v2", "current/../manifest" is "releases/manifest", where
+	// cleaning the name first would give "manifest"; name is therefore not
+	// cleaned.
+	//
+	// Only the last component may be missing, also as the target of a final
+	// link; anything after a missing component, a trailing separator
+	// included, fails with [io/fs.ErrNotExist]. A name below a regular file
+	// fails with [syscall.ENOTDIR], while a trailing separator, "." or ".."
+	// after one is accepted, "file/.." naming its directory. Too many links
+	// fail with [syscall.ELOOP].
+	//
+	// A name that leaves the root, by "..", an absolute name or a link
+	// target, fails with an error matching [ErrCrossedBoundary] that does not
+	// contain the name.
+	Realpath(name string) (string, error)
+}
+
 // Chroot abstract the chroot related operations in a storage-agnostic interface
 // as an extension to the Basic interface.
 type Chroot interface {
