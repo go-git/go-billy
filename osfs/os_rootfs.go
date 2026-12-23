@@ -70,7 +70,7 @@ func (fs *RootOS) OpenFile(name string, flag int, perm gofs.FileMode) (billy.Fil
 
 	if flag&os.O_CREATE != 0 {
 		if err := createDir(fs.root, rel); err != nil {
-			return nil, translateError(err, rel)
+			return nil, translateError(err)
 		}
 	}
 
@@ -101,7 +101,7 @@ func (fs *RootOS) OpenFile(name string, flag int, perm gofs.FileMode) (billy.Fil
 		err = escapeErr
 	}
 
-	return nil, translateError(err, rel)
+	return nil, translateError(err)
 }
 
 // wrapOpenedFile picks the [billy.File] shape for f based on the
@@ -134,13 +134,13 @@ func (fs *RootOS) ReadDir(name string) ([]gofs.DirEntry, error) {
 
 	f, err := fs.root.Open(rel)
 	if err != nil {
-		return nil, translateError(err, rel)
+		return nil, translateError(err)
 	}
 	defer f.Close()
 
 	e, err := f.ReadDir(-1)
 	if err != nil {
-		return nil, translateError(err, rel)
+		return nil, translateError(err)
 	}
 	return e, nil
 }
@@ -154,10 +154,10 @@ func (fs *RootOS) Rename(from, to string) error {
 	toRel := fs.toRelative(to)
 
 	if err := createDir(fs.root, toRel); err != nil {
-		return translateError(err, toRel)
+		return translateError(err)
 	}
 
-	return translateError(fs.root.Rename(fromRel, toRel), fmt.Sprintf("%s -> %s", fromRel, toRel))
+	return translateError(fs.root.Rename(fromRel, toRel))
 }
 
 func (fs *RootOS) MkdirAll(name string, perm gofs.FileMode) error {
@@ -168,7 +168,7 @@ func (fs *RootOS) MkdirAll(name string, perm gofs.FileMode) error {
 
 	// os.Root errors when perm contains bits other than the nine least-significant bits (0o777).
 	err := fs.root.MkdirAll(rel, perm&0o777)
-	return translateError(err, rel)
+	return translateError(err)
 }
 
 func (fs *RootOS) Open(name string) (billy.File, error) {
@@ -183,7 +183,7 @@ func (fs *RootOS) Stat(name string) (os.FileInfo, error) {
 
 	fi, err := fs.root.Stat(rel)
 	if err != nil {
-		return nil, translateError(err, rel)
+		return nil, translateError(err)
 	}
 
 	return fileInfo{FileInfo: fi, name: filepath.Base(fs.displayName(name))}, nil
@@ -200,7 +200,7 @@ func (fs *RootOS) Remove(name string) error {
 		return nil
 	}
 
-	return translateError(err, rel)
+	return translateError(err)
 }
 
 // TempFile creates a temporary file. If dir is empty, the file
@@ -219,17 +219,17 @@ func (fs *RootOS) RemoveAll(name string) error {
 	}
 
 	rel := fs.toRelative(name)
-	return translateError(fs.root.RemoveAll(rel), rel)
+	return translateError(fs.root.RemoveAll(rel))
 }
 
 func (fs *RootOS) Symlink(oldname, newname string) error {
 	newRel := fs.toRelative(newname)
 
 	if err := createDir(fs.root, newRel); err != nil {
-		return translateError(err, newRel)
+		return translateError(err)
 	}
 
-	return translateError(fs.root.Symlink(oldname, newRel), newRel)
+	return translateError(fs.root.Symlink(oldname, newRel))
 }
 
 func (fs *RootOS) Lstat(name string) (os.FileInfo, error) {
@@ -240,7 +240,7 @@ func (fs *RootOS) Lstat(name string) (os.FileInfo, error) {
 
 	fi, err := fs.root.Lstat(rel)
 	if err != nil {
-		return nil, translateError(err, rel)
+		return nil, translateError(err)
 	}
 
 	return fileInfo{FileInfo: fi, name: filepath.Base(fs.displayName(name))}, nil
@@ -254,7 +254,7 @@ func (fs *RootOS) Readlink(name string) (string, error) {
 
 	lnk, err := fs.root.Readlink(rel)
 	if err != nil {
-		return "", translateError(err, rel)
+		return "", translateError(err)
 	}
 
 	return filepath.ToSlash(lnk), nil
@@ -265,7 +265,7 @@ func (fs *RootOS) Chmod(path string, mode gofs.FileMode) error {
 	if rel == "" {
 		rel = "."
 	}
-	return translateError(fs.root.Chmod(rel, mode), rel)
+	return translateError(fs.root.Chmod(rel, mode))
 }
 
 // Chroot returns a logical sub-filesystem rooted at the result of joining
@@ -401,12 +401,12 @@ func ensureDir(root *os.Root, path string) error {
 	fi, err := root.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := root.MkdirAll(path, defaultDirectoryMode); err != nil {
-			return fmt.Errorf("failed to auto create dir: %w", translateError(err, path))
+			return fmt.Errorf("failed to auto create dir: %w", translateError(err))
 		}
 		return nil
 	}
 	if err != nil {
-		return translateError(err, path)
+		return translateError(err)
 	}
 	if fi != nil && !fi.IsDir() {
 		return fmt.Errorf("cannot chroot: %q is not a dir (mode %s)", path, fi.Mode())
@@ -432,13 +432,13 @@ func isPathEscapeError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), ErrPathEscapesParent.Error())
 }
 
-func translateError(err error, file string) error {
+func translateError(err error) error {
 	if err == nil {
 		return nil
 	}
 
 	if isPathEscapeError(err) {
-		return fmt.Errorf("%w: %q", ErrPathEscapesParent, file)
+		return ErrPathEscapesParent
 	}
 
 	return err

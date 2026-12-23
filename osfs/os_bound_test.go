@@ -747,3 +747,19 @@ func newTestBoundOS(t *testing.T, dir string, opts ...Option) *BoundOS {
 	require.True(t, ok)
 	return fs
 }
+
+// TestEscapeErrorIsBounded verifies that an escape error matches
+// ErrPathEscapesParent and does not repeat the path it was asked about, which
+// can be arbitrarily long and may come from untrusted content.
+func TestEscapeErrorIsBounded(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink("../../../../../../outside", filepath.Join(dir, "link")))
+	bfs := newBoundOS(dir)
+
+	long := "link/" + strings.Repeat("a/", 1000)
+	_, err := bfs.Stat(long)
+	require.ErrorIs(t, err, ErrPathEscapesParent)
+	assert.Equal(t, ErrPathEscapesParent.Error(), err.Error())
+}
