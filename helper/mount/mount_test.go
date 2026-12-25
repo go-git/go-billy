@@ -397,6 +397,16 @@ func TestSourceNotSupported(t *testing.T) {
 	assert.Equal(t, err, billy.ErrNotSupported)
 }
 
+func TestWrapFilePreservesSyncer(t *testing.T) {
+	file := &test.FileMock{}
+	_, syncable := wrapFile(file, "foo/bar").(billy.Syncer)
+	assert.True(t, syncable)
+
+	plain := struct{ billy.File }{file}
+	_, syncable = wrapFile(plain, "foo/bar").(billy.Syncer)
+	assert.False(t, syncable)
+}
+
 func TestCapabilities(t *testing.T) {
 	testCapabilities(t, new(test.BasicMock), new(test.BasicMock))
 	testCapabilities(t, new(test.BasicMock), new(test.OnlyReadCapFs))

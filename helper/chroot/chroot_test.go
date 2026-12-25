@@ -23,6 +23,17 @@ func TestCreate(t *testing.T) {
 	assert.Equal(t, m.CreateArgs[0], "/foo/bar/qux")
 }
 
+func TestNewFilePreservesSyncer(t *testing.T) {
+	fs := New(&test.BasicMock{}, "/foo")
+	file := &test.FileMock{}
+	_, syncable := newFile(fs, file, "bar").(billy.Syncer)
+	assert.True(t, syncable)
+
+	plain := struct{ billy.File }{file}
+	_, syncable = newFile(fs, plain, "bar").(billy.Syncer)
+	assert.False(t, syncable)
+}
+
 func TestCreateErrCrossedBoundary(t *testing.T) {
 	m := &test.BasicMock{}
 

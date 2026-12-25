@@ -274,15 +274,24 @@ type file struct {
 	name string
 }
 
+type syncFile struct {
+	*file
+	billy.Syncer
+}
+
 func wrapFile(f billy.File, filename string) billy.File {
 	if f == nil {
 		return nil
 	}
 
-	return &file{
+	wrapped := &file{
 		File: f,
 		name: cleanPath(filename),
 	}
+	if syncer, ok := f.(billy.Syncer); ok {
+		return &syncFile{file: wrapped, Syncer: syncer}
+	}
+	return wrapped
 }
 
 func (f *file) Name() string {

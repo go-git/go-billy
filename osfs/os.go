@@ -71,7 +71,7 @@ const (
 	BoundOSFS Type = iota
 )
 
-// file is a wrapper for an os.File which adds support for file locking.
+// file wraps an os.File and adds locking on platforms that support it.
 type file struct {
 	*os.File
 	name string
