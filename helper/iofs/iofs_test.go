@@ -186,3 +186,33 @@ func checkFsTestError(t *testing.T, err error, files map[string]string) {
 		}
 	}
 }
+
+func TestOpenDirectoryRead(t *testing.T) {
+	t.Parallel()
+	mem := memfs.New()
+	makeFile(t, mem, "dir/sub/file.txt", "content")
+
+	f, err := New(mem).Open("dir/sub")
+	require.NoError(t, err)
+	defer f.Close()
+
+	n, err := f.Read(make([]byte, 1))
+	require.Zero(t, n)
+	require.ErrorIs(t, err, fs.ErrInvalid)
+	var pathErr *fs.PathError
+	require.ErrorAs(t, err, &pathErr)
+	require.Equal(t, "dir/sub", pathErr.Path)
+
+	n, err = f.(io.ReaderAt).ReadAt(make([]byte, 1), 0)
+	require.Zero(t, n)
+	require.ErrorIs(t, err, fs.ErrInvalid)
+
+	offset, err := f.(io.Seeker).Seek(0, io.SeekStart)
+	require.Zero(t, offset)
+	require.ErrorIs(t, err, fs.ErrInvalid)
+
+	entries, err := f.(fs.ReadDirFile).ReadDir(1)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "file.txt", entries[0].Name())
+}
