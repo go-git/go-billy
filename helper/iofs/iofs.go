@@ -54,7 +54,7 @@ func (a *adapterFs) Open(name string) (fs.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return makeDir(stat, entries), nil
+		return makeDir(name, stat, entries), nil
 	}
 	file, err := a.fs.Open(name)
 	return &adapterFile{file: file, info: stat}, err
@@ -121,16 +121,31 @@ func (a *adapterFile) Stat() (fs.FileInfo, error) {
 
 type adapterDirFile struct {
 	adapterFile
+	path    string
 	entries []fs.DirEntry
 }
 
 var _ fs.ReadDirFile = (*adapterDirFile)(nil)
 
-func makeDir(stat fs.FileInfo, entries []fs.DirEntry) *adapterDirFile {
+func makeDir(name string, stat fs.FileInfo, entries []fs.DirEntry) *adapterDirFile {
 	return &adapterDirFile{
 		adapterFile: adapterFile{info: stat},
+		path:        name,
 		entries:     entries,
 	}
+}
+
+// Directories have a snapshot of entries but no backing file for byte I/O.
+func (a *adapterDirFile) Read([]byte) (int, error) {
+	return 0, &fs.PathError{Op: "read", Path: a.path, Err: fs.ErrInvalid}
+}
+
+func (a *adapterDirFile) ReadAt([]byte, int64) (int, error) {
+	return 0, &fs.PathError{Op: "readat", Path: a.path, Err: fs.ErrInvalid}
+}
+
+func (a *adapterDirFile) Seek(int64, int) (int64, error) {
+	return 0, &fs.PathError{Op: "seek", Path: a.path, Err: fs.ErrInvalid}
 }
 
 // Close closes the directory, implementing fs.File (and io.Closer).
