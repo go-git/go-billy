@@ -1,6 +1,7 @@
 package memfs
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
@@ -103,6 +104,62 @@ func TestExclusive(t *testing.T) {
 
 	_, err = fs.OpenFile("exclusive", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o666)
 	assert.ErrorContains(t, err, os.ErrExist.Error())
+}
+
+func TestConcurrentExclusiveCreate(t *testing.T) {
+	fs := New()
+	const workers = 16
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	for range workers {
+		go func() {
+			<-start
+			f, err := fs.OpenFile("dir/file", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
+			if err == nil {
+				err = f.Close()
+			}
+			errs <- err
+		}()
+	}
+	close(start)
+
+	created := 0
+	for range workers {
+		if err := <-errs; err != nil {
+			assert.ErrorIs(t, err, os.ErrExist)
+		} else {
+			created++
+		}
+	}
+	assert.Equal(t, 1, created)
+}
+
+func TestConcurrentCreateSharesContent(t *testing.T) {
+	fs := New()
+	start := make(chan struct{})
+	var files [16]billy.File
+	var wg sync.WaitGroup
+	for i := range files {
+		wg.Go(func() {
+			<-start
+			f, err := fs.Create("dir/file")
+			assert.NoError(t, err)
+			files[i] = f
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	// Wait for all truncations to finish before writing through each handle.
+	for i, f := range files {
+		require.NotNil(t, f)
+		_, err := f.WriteAt([]byte{'x'}, int64(i))
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+	}
+	data, err := util.ReadFile(fs, "dir/file")
+	require.NoError(t, err)
+	assert.Equal(t, bytes.Repeat([]byte{'x'}, len(files)), data)
 }
 
 func TestOrder(t *testing.T) {
