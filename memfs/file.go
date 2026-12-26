@@ -96,6 +96,8 @@ func (f *file) Close() error {
 }
 
 func (f *file) Truncate(size int64) error {
+	f.content.m.Lock()
+	defer f.content.m.Unlock()
 	if size < int64(len(f.content.bytes)) {
 		f.content.bytes = f.content.bytes[:size]
 	} else if more := int(size) - len(f.content.bytes); more > 0 {
@@ -125,10 +127,12 @@ func (f *file) Duplicate(filename string, mode fs.FileMode, flag int) billy.File
 }
 
 func (f *file) Stat() (os.FileInfo, error) {
+	f.content.m.RLock()
+	defer f.content.m.RUnlock()
 	return &fileInfo{
 		name:    f.Name(),
 		mode:    f.mode,
-		size:    f.content.Len(),
+		size:    len(f.content.bytes),
 		modTime: f.content.modTime,
 	}, nil
 }

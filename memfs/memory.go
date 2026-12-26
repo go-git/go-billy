@@ -74,18 +74,23 @@ func (fs *Memory) Open(filename string) (billy.File, error) {
 }
 
 func (fs *Memory) OpenFile(filename string, flag int, perm gofs.FileMode) (billy.File, error) {
-	f, has := fs.s.Get(filename)
-	if !has {
-		if !isCreate(flag) {
-			return nil, os.ErrNotExist
-		}
-
+	var f *file
+	var created bool
+	if isCreate(flag) {
 		var err error
-		f, err = fs.s.New(filename, fs.applyUmask(perm), flag)
+		f, created, err = fs.s.getOrNew(filename, fs.applyUmask(perm), flag)
 		if err != nil {
 			return nil, err
 		}
 	} else {
+		var ok bool
+		f, ok = fs.s.Get(filename)
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+	}
+
+	if !created {
 		if isExclusive(flag) {
 			return nil, os.ErrExist
 		}
@@ -266,10 +271,14 @@ func (fs *Memory) applyUmask(mode gofs.FileMode) gofs.FileMode {
 }
 
 func (c *content) Truncate() {
+	c.m.Lock()
+	defer c.m.Unlock()
 	c.bytes = make([]byte, 0)
 }
 
 func (c *content) Len() int {
+	c.m.RLock()
+	defer c.m.RUnlock()
 	return len(c.bytes)
 }
 

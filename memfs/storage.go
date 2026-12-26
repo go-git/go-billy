@@ -33,13 +33,26 @@ func (s *storage) Has(path string) bool {
 }
 
 func (s *storage) New(path string, mode fs.FileMode, flag int) (*file, error) {
+	f, created, err := s.getOrNew(path, mode, flag)
+	if err != nil || created {
+		return f, err
+	}
+	if !f.mode.IsDir() {
+		return nil, fmt.Errorf("file already exists %q", clean(path))
+	}
+	return nil, nil
+}
+
+// getOrNew returns the stored file and whether this call created it.
+func (s *storage) getOrNew(path string, mode fs.FileMode, flag int) (*file, bool, error) {
 	path = clean(path)
 	if f, ok := s.get(path); ok {
-		if !f.mode.IsDir() {
-			return nil, fmt.Errorf("file already exists %q", path)
-		}
+		return f, false, nil
+	}
 
-		return nil, nil
+	base, err := s.createParent(path, mode)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to create parent: %w", err)
 	}
 
 	name := filepath.Base(path)
@@ -53,29 +66,30 @@ func (s *storage) New(path string, mode fs.FileMode, flag int) (*file, error) {
 		flag: flag,
 	}
 
-	// A failed parent creation must not leave an entry visible to Get.
-	if err := s.createParent(path, mode, f); err != nil {
-		return nil, fmt.Errorf("failed to create parent: %w", err)
+	s.mf.Lock()
+	defer s.mf.Unlock()
+	// Another creator may have won while we were creating the parents.
+	if existing, ok := s.files[path]; ok {
+		return existing, false, nil
+	}
+	s.files[path] = f
+	if base != path {
+		s.addChild(base, f)
 	}
 
-	s.mf.Lock()
-	s.files[path] = f
-	s.mf.Unlock()
-
-	return f, nil
+	return f, true, nil
 }
 
-func (s *storage) createParent(path string, mode fs.FileMode, f *file) error {
-	base := filepath.Dir(path)
-	base = clean(base)
+func (s *storage) createParent(path string, mode fs.FileMode) (string, error) {
+	base := clean(filepath.Dir(path))
 	if base == path {
-		return nil
+		return base, nil
 	}
+	_, err := s.New(base, mode.Perm()|os.ModeDir, 0)
+	return base, err
+}
 
-	if _, err := s.New(base, mode.Perm()|os.ModeDir, 0); err != nil {
-		return err
-	}
-
+func (s *storage) addChild(base string, f *file) {
 	s.mc.Lock()
 	if _, ok := s.children[base]; !ok {
 		s.children[base] = make(map[string]*file, 0)
@@ -83,8 +97,6 @@ func (s *storage) createParent(path string, mode fs.FileMode, f *file) error {
 
 	s.children[base][f.Name()] = f
 	s.mc.Unlock()
-
-	return nil
 }
 
 func (s *storage) Children(path string) []*file {
@@ -190,7 +202,14 @@ func (s *storage) move(from, to string) error {
 		s.mc.Unlock()
 	}()
 
-	return s.createParent(to, 0o644, file)
+	base, err := s.createParent(to, 0o644)
+	if err != nil {
+		return err
+	}
+	if base != to {
+		s.addChild(base, file)
+	}
+	return nil
 }
 
 func (s *storage) Remove(path string) error {
