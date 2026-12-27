@@ -96,6 +96,16 @@ func (f *file) Close() error {
 }
 
 func (f *file) Truncate(size int64) error {
+	if f.isClosed {
+		return os.ErrClosed
+	}
+	if !isReadAndWrite(f.flag) && !isWriteOnly(f.flag) {
+		return errors.New("write not supported")
+	}
+	if size < 0 {
+		return os.ErrInvalid
+	}
+
 	if size < int64(len(f.content.bytes)) {
 		f.content.bytes = f.content.bytes[:size]
 	} else if more := int(size) - len(f.content.bytes); more > 0 {

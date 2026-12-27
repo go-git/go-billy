@@ -153,6 +153,27 @@ func TestReadDirSymlink(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+func TestInvalidTruncate(t *testing.T) {
+	fs := New()
+	f, err := fs.Create("file")
+	require.NoError(t, err)
+	_, err = f.Write([]byte("abc"))
+	require.NoError(t, err)
+
+	reader, err := fs.Open("file")
+	require.NoError(t, err)
+	assert.Error(t, reader.Truncate(0))
+	require.NoError(t, reader.Close())
+
+	assert.ErrorIs(t, f.Truncate(-1), os.ErrInvalid)
+	require.NoError(t, f.Close())
+	assert.ErrorIs(t, f.Truncate(0), os.ErrClosed)
+
+	data, err := util.ReadFile(fs, "file")
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(data))
+}
+
 func TestTruncateAppend(t *testing.T) {
 	fs := New()
 	err := util.WriteFile(fs, "truncate_append", []byte("file-content"), 0o666)
