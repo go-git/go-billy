@@ -196,8 +196,11 @@ func TestOpen(t *testing.T) {
 			name: "symlink: relative target outside root",
 			before: func(t *testing.T, dir string) billy.Filesystem {
 				t.Helper()
-				require.NoError(t, os.Symlink("../../../../../../outside/cwd", filepath.Join(dir, "symlink")))
-				return newBoundOS(dir)
+				cwd := filepath.Join(dir, "cwd")
+				require.NoError(t, os.Mkdir(cwd, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "target-file"), []byte("anything"), 0o600))
+				require.NoError(t, os.Symlink(filepath.Join("..", "target-file"), filepath.Join(cwd, "symlink")))
+				return newBoundOS(cwd)
 			},
 			filename: "symlink",
 			wantErr:  ErrPathEscapesParent,
