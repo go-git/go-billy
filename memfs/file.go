@@ -96,12 +96,7 @@ func (f *file) Close() error {
 }
 
 func (f *file) Truncate(size int64) error {
-	if size < int64(len(f.content.bytes)) {
-		f.content.bytes = f.content.bytes[:size]
-	} else if more := int(size) - len(f.content.bytes); more > 0 {
-		f.content.bytes = append(f.content.bytes, make([]byte, more)...)
-	}
-
+	f.content.Truncate(size)
 	return nil
 }
 
@@ -114,7 +109,7 @@ func (f *file) Duplicate(filename string, mode fs.FileMode, flag int) billy.File
 	}
 
 	if isTruncate(flag) {
-		n.content.Truncate()
+		n.content.Truncate(0)
 	}
 
 	if isAppend(flag) {
@@ -125,10 +120,12 @@ func (f *file) Duplicate(filename string, mode fs.FileMode, flag int) billy.File
 }
 
 func (f *file) Stat() (os.FileInfo, error) {
+	f.content.m.RLock()
+	defer f.content.m.RUnlock()
 	return &fileInfo{
 		name:    f.Name(),
 		mode:    f.mode,
-		size:    f.content.Len(),
+		size:    len(f.content.bytes),
 		modTime: f.content.modTime,
 	}, nil
 }
@@ -170,6 +167,26 @@ type content struct {
 	modTime time.Time
 
 	m sync.RWMutex
+}
+
+func (c *content) Truncate(size int64) {
+	c.m.Lock()
+	defer c.m.Unlock()
+
+	if size == 0 {
+		c.bytes = nil
+	} else if size < int64(len(c.bytes)) {
+		c.bytes = c.bytes[:size]
+	} else if more := int(size) - len(c.bytes); more > 0 {
+		c.bytes = append(c.bytes, make([]byte, more)...)
+	}
+	c.modTime = time.Now()
+}
+
+func (c *content) Len() int {
+	c.m.RLock()
+	defer c.m.RUnlock()
+	return len(c.bytes)
 }
 
 func (c *content) WriteAt(p []byte, off int64) (int, error) {

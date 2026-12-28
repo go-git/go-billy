@@ -265,14 +265,6 @@ func (fs *Memory) applyUmask(mode gofs.FileMode) gofs.FileMode {
 	return mode &^ gofs.FileMode(fs.umask)
 }
 
-func (c *content) Truncate() {
-	c.bytes = make([]byte, 0)
-}
-
-func (c *content) Len() int {
-	return len(c.bytes)
-}
-
 func isCreate(flag int) bool {
 	return flag&os.O_CREATE != 0
 }
