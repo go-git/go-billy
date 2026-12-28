@@ -564,6 +564,33 @@ func TestSymlink(t *testing.T) {
 	requireSymlinkLoop(t, err, "readdir")
 }
 
+func TestRenameSamePath(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to string
+		wantErr        error
+	}{
+		{"file", "dir/file", "dir/file", nil},
+		{"equivalent paths", "dir/file", "dir/./file", nil},
+		{"directory", "dir", "dir", os.ErrExist},
+		{"missing", "missing", "missing", os.ErrNotExist},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := New()
+			require.NoError(t, util.WriteFile(fs, "dir/file", []byte("data"), 0o644))
+
+			assert.ErrorIs(t, fs.Rename(tc.from, tc.to), tc.wantErr)
+
+			data, err := util.ReadFile(fs, "dir/file")
+			require.NoError(t, err)
+			assert.Equal(t, []byte("data"), data)
+			entries, err := fs.ReadDir("dir")
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			assert.Equal(t, "file", entries[0].Name())
+		})
+	}
+}
+
 func TestRenameLeavesSiblingPrefix(t *testing.T) {
 	fs := New()
 	require.NoError(t, util.WriteFile(fs, "foo/file", []byte("renamed"), 0o644))

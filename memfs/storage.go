@@ -27,11 +27,6 @@ func newStorage() *storage {
 	}
 }
 
-func (s *storage) Has(path string) bool {
-	_, ok := s.get(path)
-	return ok
-}
-
 func (s *storage) New(path string, mode fs.FileMode, flag int) (*file, error) {
 	path = clean(path)
 	if f, ok := s.get(path); ok {
@@ -134,8 +129,17 @@ func (s *storage) Rename(from, to string) error {
 		return billy.ErrBaseDirCannotBeRenamed
 	}
 
-	if !s.Has(from) {
+	source, ok := s.get(from)
+	if !ok {
 		return os.ErrNotExist
+	}
+
+	// Moving an entry onto itself would delete it when move removes the source.
+	if from == to {
+		if source.mode.IsDir() {
+			return os.ErrExist
+		}
+		return nil
 	}
 
 	move := [][2]string{{from, to}}
