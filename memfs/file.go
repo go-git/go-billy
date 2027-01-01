@@ -68,6 +68,13 @@ func (f *file) Seek(offset int64, whence int) (int64, error) {
 }
 
 func (f *file) Write(p []byte) (int, error) {
+	if isAppend(f.flag) {
+		// O_APPEND means every write lands at the current end of the file, so two
+		// handles opened for appending do not write over each other: the position
+		// each one took at open goes stale as soon as the other one writes.
+		return f.WriteAt(p, int64(f.content.Len()))
+	}
+
 	return f.WriteAt(p, f.position)
 }
 
